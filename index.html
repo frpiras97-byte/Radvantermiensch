@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Rad van Schande – Eendracht Termien</title>
+  <meta name="theme-color" content="#0d2d6b"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="Termien Boetes"/>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="icon-192.png"/>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Nunito:wght@400;700;900&display=swap" rel="stylesheet"/>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{background:#060f1e;font-family:'Nunito',sans-serif;color:#fff;overscroll-behavior:none;}
+    @keyframes pop{from{transform:scale(0.4);opacity:0}to{transform:scale(1);opacity:1}}
+    @keyframes flipIn{from{transform:rotateY(90deg);opacity:0}to{transform:rotateY(0deg);opacity:1}}
+    @keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+    @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,210,0,0.5)}50%{box-shadow:0 0 0 14px rgba(255,210,0,0)}}
+    @keyframes slideUp{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
+    @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+    @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+    ::-webkit-scrollbar{width:4px}
+    ::-webkit-scrollbar-track{background:#0a1628}
+    ::-webkit-scrollbar-thumb{background:#1a3a6a;border-radius:3px}
+    input:focus{outline:none;}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+// ── FIREBASE ──────────────────────────────────────────────────
+const firebaseConfig = {
+  apiKey: "AIzaSyAiVLJaFtXk6LJDfP8WsWlP8aLzxF8xab8",
+  authDomain: "termiensch.firebaseapp.com",
+  projectId: "termiensch",
+  storageBucket: "termiensch.firebasestorage.app",
+  messagingSenderId: "176150770943",
+  appId: "1:176150770943:web:21485a14a14356ba8308ca"
+};
+const fbApp = initializeApp(firebaseConfig);
+const db = getFirestore(fbApp);
+
+// ── CONSTANTS ─────────────────────────────────────────────────
+const ADMIN_PASSWORD = "termien2025";
+const C = {
+  blue:'#0d2d6b', blueMid:'#1a4a9e', blueLight:'#2563c8',
+  yellow:'#ffd200', yellowDark:'#e6a800',
+  dark:'#060f1e', darker:'#030a14', gray:'#8a9ab8',
+};
+const SEGMENTS = [
+  {label:"€2 betalen",color:"#c0392b",emoji:"💸",type:"penalty",amount:2},
+  {label:"Bonusronde", color:C.blueMid,emoji:"🃏",type:"bonus",  amount:0},
+  {label:"€5 betalen",color:"#922b21",emoji:"💰",type:"penalty",amount:5},
+  {label:"Traktatie team",color:"#1a5276",emoji:"🍺",type:"penalty",amount:0},
+  {label:"Bonusronde", color:C.blueMid,emoji:"🃏",type:"bonus",  amount:0},
+  {label:"Koffiekoeken",color:"#1a7a5e",emoji:"☕",type:"penalty",amount:0},
+  {label:"JOKER",      color:"#145a32",emoji:"⭐",type:"joker",  amount:0},
+  {label:"Handen & voeten",color:"#6c3483",emoji:"🐢",type:"penalty",amount:0},
+  {label:"Bonusronde", color:C.blueMid,emoji:"🃏",type:"bonus",  amount:0},
+  {label:"€2 betalen",color:"#c0392b",emoji:"💸",type:"penalty",amount:2},
+  {label:"Traktatie team",color:"#1a5276",emoji:"🍺",type:"penalty",amount:0},
+  {label:"€5 betalen",color:"#922b21",emoji:"💰",type:"penalty",amount:5},
+  {label:"Koffiekoeken",color:"#1a7a5e",emoji:"☕",type:"penalty",amount:0},
+  {label:"Handen & voeten",color:"#6c3483",emoji:"🐢",type:"penalty",amount:0},
+];
+const NUM_SEG = SEGMENTS.length;
+const SEG_DEG = 360 / NUM_SEG;
+const SUITS=["♠","♥","♦","♣"], RANKS=["A","2","3","4","5","6","7","8","9","10","J","Q","K"];
+const RANK_VAL={A:1,2:2,3:3,4:4,5:5,6:6,7:7,8:8,9:9,10:10,J:11,Q:12,K:13};
+const RED_SUITS=new Set(["♥","♦"]);
+
+// ── HELPERS ───────────────────────────────────────────────────
+function buildDeck(){
+  const d=[];
+  for(const s of SUITS) for(const r of RANKS) d.push({suit:s,rank:r,val:RANK_VAL[r]});
+  return d.sort(()=>Math.random()-0.5);
+}
+function medal(i){return i===0?"🥇":i===1?"🥈":i===2?"🥉":"";}
+function formatDate(ts){
+  if(!ts) return "";
+  const d=ts.toDate?ts.toDate():new Date(ts);
+  return d.toLocaleDateString("nl-BE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+}
+
+// ── WHEEL DRAW ────────────────────────────────────────────────
+function drawWheel(canvas, rotation){
+  const ctx=canvas.getContext("2d");
+  const W=canvas.width, H=canvas.height, cx=W/2, cy=H/2;
+  const r=Math.min(W,H)/2-6;
+  ctx.clearRect(0,0,W,H);
+  for(let i=0;i<NUM_SEG;i++){
+    const a1=((rotation+i*SEG_DEG-90)*Math.PI)/180;
+    const a2=((rotation+(i+1)*SEG_DEG-90)*Math.PI)/180;
+    const seg=SEGMENTS[i];
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,r,a1,a2); ctx.closePath();
+    ctx.fillStyle=seg.color; ctx.fill();
+    ctx.strokeStyle="rgba(0,0,0,0.45)"; ctx.lineWidth=2; ctx.stroke();
+    ctx.save(); ctx.translate(cx,cy); ctx.rotate((a1+a2)/2);
+    ctx.textAlign="right"; ctx.font="bold 11px 'Nunito',sans-serif";
+    ctx.fillStyle="#fff"; ctx.shadowColor="rgba(0,0,0,0.9)"; ctx.shadowBlur=5;
+    ctx.fillText(seg.emoji+" "+seg.label, r-10, 4, r*0.58);
+    ctx.restore();
+  }
+  ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2);
+  ctx.strokeStyle=C.yellow; ctx.lineWidth=6; ctx.stroke();
+  const hub=ctx.createRadialGradient(cx,cy,0,cx,cy,30);
+  hub.addColorStop(0,C.yellow); hub.addColorStop(1,C.yellowDark);
+  ctx.beginPath(); ctx.arc(cx,cy,30,0,Math.PI*2);
+  ctx.fillStyle=hub; ctx.fill();
+  ctx.strokeStyle=C.blue; ctx.lineWidth=3; ctx.stroke();
+  ctx.font="bold 17px sans-serif"; ctx.fillStyle=C.blue;
+  ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.shadowBlur=0;
+  ctx.fillText("⚽",cx,cy);
+}
+
+// ── STATE ─────────────────────────────────────────────────────
+let state = {
+  view: "home",       // home | wheel | viewer | leaderboard
+  isAdmin: false,
+  playerName: "",
+  nameInput: "",
+  pwInput: "",
+  showPwModal: false,
+  spinning: false,
+  winner: null,
+  phase: "name",      // name | wheel | result | bonus
+  // bonus
+  deck: [], currentCard: null, nextCard: null,
+  amount: 20, bonusOver: false, bonusWon: false,
+  showNext: false, lastGuess: null, guessResult: null,
+  // data
+  records: [],
+  loading: true,
+};
+
+function setState(patch){
+  state = {...state, ...patch};
+  render();
+}
+
+// ── FIREBASE LISTENER ─────────────────────────────────────────
+const q = query(collection(db,"boetes"), orderBy("timestamp","desc"));
+onSnapshot(q, snap => {
+  const records = snap.docs.map(d=>({id:d.id,...d.data()}));
+  setState({records, loading:false});
+});
+
+async function addRecord(rec){
+  await addDoc(collection(db,"boetes"), {
+    ...rec,
+    timestamp: new Date(),
+  });
+}
+
+async function deleteRecord(id){
+  await deleteDoc(doc(db,"boetes",id));
+}
+
+// ── WHEEL LOGIC ───────────────────────────────────────────────
+let rotRef = 0;
+let animRef = null;
+let canvasEl = null;
+
+function spinWheel(){
+  if(state.spinning || state.phase !== "wheel") return;
+  setState({spinning:true, winner:null});
+  const totalDeg=(6+Math.floor(Math.random()*5))*360+Math.floor(Math.random()*360);
+  const duration=4500+Math.random()*1500;
+  const startRot=rotRef, targetRot=startRot+totalDeg;
+  const start=performance.now();
+  const ease=t=>1-Math.pow(1-t,4);
+  function tick(now){
+    const p=Math.min((now-start)/duration,1);
+    const cur=startRot+(targetRot-startRot)*ease(p);
+    rotRef=cur;
+    if(canvasEl) drawWheel(canvasEl,cur);
+    if(p<1){animRef=requestAnimationFrame(tick);return;}
+    const finalRot=((targetRot%360)+360)%360;
+    rotRef=finalRot;
+    const pointerInSeg=((270-finalRot+90)%360+360)%360;
+    const idx=Math.floor(pointerInSeg/SEG_DEG)%NUM_SEG;
+    const seg=SEGMENTS[idx];
+    setState({spinning:false, winner:seg});
+    setTimeout(()=>{
+      if(seg.type==="bonus") startBonus();
+      else setState({phase:"result"});
+    },700);
+  }
+  animRef=requestAnimationFrame(tick);
+}
+
+function startBonus(){
+  const d=buildDeck(), first=d.pop();
+  setState({deck:d,currentCard:first,nextCard:null,amount:20,
+    bonusOver:false,bonusWon:false,showNext:false,
+    lastGuess:null,guessResult:null,phase:"bonus"});
+}
+
+function guess(dir){
+  if(state.bonusOver||state.showNext) return;
+  const d=[...state.deck];
+  if(d.length===0){setState({bonusWon:true,bonusOver:true});return;}
+  const next=d.pop();
+  const correct=(dir==="hoger"&&next.val>state.currentCard.val)||(dir==="lager"&&next.val<state.currentCard.val);
+  setState({deck:d,nextCard:next,lastGuess:dir,showNext:true,
+    guessResult:correct?"correct":"wrong",bonusOver:!correct});
+}
+
+function nextRound(){
+  if(state.guessResult==="wrong"){finishBonus(false);return;}
+  const newAmt=Math.max(0,state.amount-1);
+  if(newAmt===0){setState({bonusWon:true,bonusOver:true,amount:0});return;}
+  setState({amount:newAmt,currentCard:state.nextCard,nextCard:null,
+    showNext:false,lastGuess:null,guessResult:null});
+}
+
+async function finishBonus(won){
+  const finalAmt=won?0:state.amount;
+  await addRecord({name:state.playerName,label:"Bonusronde",type:"bonus",amount:finalAmt});
+  resetAll();
+}
+
+async function finishPenalty(){
+  if(!state.winner) return;
+  await addRecord({name:state.playerName,label:state.winner.label,
+    type:state.winner.type,amount:state.winner.amount||0});
+  resetAll();
+}
+
+function resetAll(){
+  setState({phase:"name",playerName:"",nameInput:"",winner:null,
+    bonusOver:false,showNext:false,nextCard:null,guessResult:null,lastGuess:null});
+}
+
+// ── LEADERBOARD DATA ──────────────────────────────────────────
+function calcTotals(records){
+  const totals={};
+  for(const r of records){
+    if(!totals[r.name]) totals[r.name]={name:r.name,total:0,count:0,jokers:0};
+    if(r.type==="joker") totals[r.name].jokers++;
+    else{ totals[r.name].total+=r.amount||0; totals[r.name].count++; }
+  }
+  return Object.values(totals).sort((a,b)=>b.total-a.total);
+}
+
+// ── RENDER ────────────────────────────────────────────────────
+function render(){
+  const root=document.getElementById("root");
+  if(!root) return;
+  root.innerHTML="";
+  const el=createElement();
+  root.appendChild(el);
+  // reattach canvas
+  canvasEl=document.getElementById("wheelCanvas");
+  if(canvasEl) drawWheel(canvasEl, rotRef);
+}
+
+function el(tag, props={}, ...children){
+  const e=document.createElement(tag);
+  for(const [k,v] of Object.entries(props)){
+    if(k==="style" && typeof v==="object") Object.assign(e.style,v);
+    else if(k==="onClick") e.addEventListener("click",v);
+    else if(k==="onInput") e.addEventListener("input",v);
+    else if(k==="onKeyDown") e.addEventListener("keydown",v);
+    else if(k==="placeholder") e.placeholder=v;
+    else if(k==="value"){ e.value=v; }
+    else if(k==="disabled") e.disabled=v;
+    else if(k==="id") e.id=v;
+    else if(k==="type") e.type=v;
+    else if(k==="autoFocus" && v) setTimeout(()=>e.focus(),50);
+    else e.setAttribute(k,v);
+  }
+  for(const child of children){
+    if(child===null||child===undefined) continue;
+    if(typeof child==="string"||typeof child==="number") e.appendChild(document.createTextNode(String(child)));
+    else if(child instanceof Node) e.appendChild(child);
+  }
+  return e;
+}
+
+function s(style){ return {style}; }
+
+// ── CARD ──────────────────────────────────────────────────────
+function renderCard(card, faceDown){
+  const red=card&&RED_SUITS.has(card.suit);
+  const wrap=el("div",{style:{
+    width:"100px",height:"140px",borderRadius:"12px",flexShrink:"0",
+    background:faceDown?"linear-gradient(135deg,#0d2d6b,#1a4a9e)":"#fff",
+    border:`2px solid ${faceDown?C.yellow+"55":"rgba(0,0,0,0.1)"}`,
+    boxShadow:"0 8px 28px rgba(0,0,0,0.6)",
+    display:"flex",alignItems:"center",justifyContent:"center",
+    position:"relative",
+  }});
+  if(faceDown){
+    wrap.appendChild(el("div",{style:{fontSize:"34px",opacity:"0.4",color:C.yellow}},"🂠"));
+  } else if(card){
+    const color=red?"#cc0000":"#111";
+    const tl=el("div",{style:{position:"absolute",top:"6px",left:"9px",
+      fontSize:"14px",fontWeight:"900",color,lineHeight:"1.3"}});
+    tl.innerHTML=`${card.rank}<br>${card.suit}`;
+    const mid=el("div",{style:{fontSize:"38px",color}},card.suit);
+    const br=el("div",{style:{position:"absolute",bottom:"6px",right:"9px",
+      fontSize:"14px",fontWeight:"900",color,lineHeight:"1.3",transform:"rotate(180deg)"}});
+    br.innerHTML=`${card.rank}<br>${card.suit}`;
+    wrap.appendChild(tl); wrap.appendChild(mid); wrap.appendChild(br);
+  }
+  return wrap;
+}
+
+// ── VIEWS ─────────────────────────────────────────────────────
+function createElement(){
+  const wrap=el("div",{style:{minHeight:"100vh",
+    background:`linear-gradient(170deg,${C.darker} 0%,${C.dark} 40%,#0d1f4a 100%)`,
+    display:"flex",flexDirection:"column",alignItems:"center"}});
+
+  // inject fonts
+  const style=document.createElement("style");
+  style.textContent=`
+    @keyframes pop{from{transform:scale(0.4);opacity:0}to{transform:scale(1);opacity:1}}
+    @keyframes flipIn{from{transform:rotateY(90deg);opacity:0}to{transform:rotateY(0deg);opacity:1}}
+    @keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+    @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,210,0,0.5)}50%{box-shadow:0 0 0 14px rgba(255,210,0,0)}}
+    @keyframes slideUp{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
+    @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+    @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+    @keyframes countUp{from{transform:scale(1.3);color:#ffd200}to{transform:scale(1)}}
+    .btn-hover:hover{opacity:0.88;transform:translateY(-1px);}
+    .tab-btn{transition:all 0.2s;}
+    .tab-btn.active{background:rgba(255,210,0,0.15)!important;border-color:rgba(255,210,0,0.5)!important;color:#ffd200!important;}
+  `;
+  wrap.appendChild(style);
+
+  // TOP NAV
+  const nav=el("div",{style:{
+    width:"100%",background:`linear-gradient(90deg,${C.blue},${C.blueMid},${C.blue})`,
+    borderBottom:`3px solid ${C.yellow}`,padding:"10px 16px",
+    display:"flex",alignItems:"center",justifyContent:"space-between",
+  }});
+  const navLeft=el("div",{style:{display:"flex",alignItems:"center",gap:"10px"}});
+  const badge=el("div",{style:{width:"38px",height:"38px",borderRadius:"50%",
+    background:`linear-gradient(135deg,${C.yellow},${C.yellowDark})`,
+    display:"flex",alignItems:"center",justifyContent:"center",fontSize:"20px",
+    boxShadow:"0 2px 8px rgba(0,0,0,0.4)",flexShrink:"0"}},"⚽");
+  const clubInfo=el("div");
+  clubInfo.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+    fontSize:"20px",letterSpacing:"2px",color:C.yellow,lineHeight:"1"}},"EENDRACHT TERMIEN"));
+  clubInfo.appendChild(el("div",{style:{fontSize:"10px",color:"rgba(255,255,255,0.5)",letterSpacing:"1px"}},
+    "GENK · STAMNR. 7919"));
+  navLeft.appendChild(badge); navLeft.appendChild(clubInfo);
+
+  const navRight=el("div",{style:{display:"flex",gap:"8px"}});
+
+  // Admin toggle
+  if(!state.isAdmin){
+    const adminBtn=el("button",{
+      onClick:()=>setState({showPwModal:true}),
+      style:{background:"rgba(255,255,255,0.08)",border:`1px solid rgba(255,210,0,0.3)`,
+        color:C.yellow,borderRadius:"10px",padding:"7px 12px",fontSize:"12px",
+        fontWeight:"700",cursor:"pointer"}
+    },"🔐 Admin");
+    navRight.appendChild(adminBtn);
+  } else {
+    const adminBadge=el("div",{style:{background:"rgba(255,210,0,0.15)",
+      border:`1px solid ${C.yellow}44`,borderRadius:"10px",padding:"7px 12px",
+      fontSize:"12px",color:C.yellow,fontWeight:"700"}},"✅ Admin");
+    navRight.appendChild(adminBadge);
+  }
+
+  nav.appendChild(navLeft); nav.appendChild(navRight);
+  wrap.appendChild(nav);
+
+  // TABS
+  const tabs=el("div",{style:{
+    display:"flex",gap:"6px",padding:"12px 16px 0",width:"100%",maxWidth:"480px",
+  }});
+  const tabDefs=[
+    {id:"home",label:"🎡 Rad", adminOnly:true},
+    {id:"leaderboard",label:"🏆 Klassement"},
+    {id:"pot",label:"💰 Boetepot"},
+  ];
+  for(const t of tabDefs){
+    if(t.adminOnly && !state.isAdmin) continue;
+    const active=state.view===t.id;
+    const btn=el("button",{
+      onClick:()=>setState({view:t.id}),
+      style:{
+        flex:"1",padding:"10px 6px",borderRadius:"12px",
+        background:active?"rgba(255,210,0,0.12)":"rgba(255,255,255,0.04)",
+        border:`1px solid ${active?"rgba(255,210,0,0.45)":"rgba(255,255,255,0.08)"}`,
+        color:active?C.yellow:"#8a9ab8",fontSize:"13px",fontWeight:"700",
+        cursor:"pointer",transition:"all 0.2s",
+      }
+    },t.label);
+    tabs.appendChild(btn);
+  }
+  wrap.appendChild(tabs);
+
+  // CONTENT
+  const content=el("div",{style:{width:"100%",maxWidth:"480px",padding:"16px 16px 48px"}});
+
+  if(state.view==="home" && state.isAdmin) content.appendChild(renderWheel());
+  else if(state.view==="leaderboard") content.appendChild(renderLeaderboard());
+  else if(state.view==="pot") content.appendChild(renderPot());
+  else if(!state.isAdmin) content.appendChild(renderViewerHome());
+
+  wrap.appendChild(content);
+
+  // MODALS
+  if(state.showPwModal) wrap.appendChild(renderPwModal());
+  if(state.isAdmin && state.phase==="name") wrap.appendChild(renderNameModal());
+  if(state.isAdmin && state.phase==="result" && state.winner) wrap.appendChild(renderResultModal());
+  if(state.isAdmin && state.phase==="bonus") wrap.appendChild(renderBonusModal());
+
+  return wrap;
+}
+
+// ── VIEWER HOME ───────────────────────────────────────────────
+function renderViewerHome(){
+  const totals=calcTotals(state.records);
+  const grandTotal=totals.reduce((s,p)=>s+p.total,0);
+  const wrap=el("div");
+
+  // Hero pot
+  const hero=el("div",{style:{
+    background:`linear-gradient(135deg,${C.blue},${C.blueMid})`,
+    borderRadius:"20px",padding:"28px 20px",textAlign:"center",
+    border:`2px solid ${C.yellow}`,
+    boxShadow:`0 0 40px rgba(255,210,0,0.15)`,marginBottom:"16px",
+    animation:"fadeIn 0.5s ease",
+  }});
+  hero.appendChild(el("div",{style:{fontSize:"11px",letterSpacing:"3px",
+    color:"rgba(255,210,0,0.7)",textTransform:"uppercase",marginBottom:"6px"}},
+    "💰 Totale boetepot"));
+  hero.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+    fontSize:"72px",color:C.yellow,lineHeight:"1",letterSpacing:"2px"}},
+    `€${grandTotal}`));
+  hero.appendChild(el("div",{style:{color:"rgba(255,255,255,0.5)",fontSize:"13px",marginTop:"6px"}},
+    `${state.records.filter(r=>r.type!=="joker").length} boetes geregistreerd`));
+  wrap.appendChild(hero);
+
+  // Mini leaderboard
+  wrap.appendChild(el("div",{style:{fontSize:"11px",letterSpacing:"3px",
+    color:C.gray,textTransform:"uppercase",marginBottom:"10px"}},"🏅 Top spelers"));
+
+  if(state.loading){
+    const loading=el("div",{style:{textAlign:"center",padding:"30px",color:C.gray}});
+    const spinner=el("div",{style:{width:"32px",height:"32px",borderRadius:"50%",
+      border:`3px solid ${C.yellow}33`,borderTopColor:C.yellow,
+      animation:"spin 0.8s linear infinite",margin:"0 auto 10px"}});
+    loading.appendChild(spinner);
+    loading.appendChild(el("div",{},"Laden..."));
+    wrap.appendChild(loading);
+  } else if(totals.length===0){
+    wrap.appendChild(el("div",{style:{textAlign:"center",color:C.gray,
+      padding:"30px",fontSize:"14px",background:"rgba(255,255,255,0.03)",
+      borderRadius:"16px",border:"1px solid rgba(255,255,255,0.06)"}},
+      "Nog geen boetes 😇\nBlijf zo punctueel!"));
+  } else {
+    for(let i=0;i<Math.min(totals.length,5);i++){
+      const p=totals[i];
+      const row=el("div",{style:{
+        display:"flex",alignItems:"center",gap:"12px",
+        padding:"12px 14px",borderRadius:"14px",marginBottom:"8px",
+        background:i===0?"rgba(255,210,0,0.1)":"rgba(255,255,255,0.04)",
+        border:`1px solid ${i===0?"rgba(255,210,0,0.25)":"rgba(255,255,255,0.06)"}`,
+        animation:`slideUp 0.3s ease ${i*0.05}s both`,
+      }});
+      row.appendChild(el("div",{style:{fontSize:"22px",width:"28px",textAlign:"center"}},
+        medal(i)||(i+1).toString()));
+      const info=el("div",{style:{flex:"1"}});
+      info.appendChild(el("div",{style:{fontWeight:"900",color:"#fff",fontSize:"16px"}},p.name));
+      info.appendChild(el("div",{style:{color:C.gray,fontSize:"12px"}},
+        `${p.count}× te laat${p.jokers>0?` · ${p.jokers}× Joker 🍀`:""}`));
+      row.appendChild(info);
+      row.appendChild(el("div",{style:{fontWeight:"900",fontSize:"22px",
+        color:i===0?C.yellow:"#fff"}},`€${p.total}`));
+      wrap.appendChild(row);
+    }
+  }
+
+  // Recent activity
+  if(state.records.length>0){
+    wrap.appendChild(el("div",{style:{fontSize:"11px",letterSpacing:"3px",
+      color:C.gray,textTransform:"uppercase",margin:"16px 0 10px"}},"⏱ Recent"));
+    const recent=state.records.slice(0,5);
+    for(const r of recent){
+      const row=el("div",{style:{
+        display:"flex",justifyContent:"space-between",alignItems:"center",
+        padding:"10px 14px",borderRadius:"12px",marginBottom:"6px",
+        background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.05)",
+      }});
+      const left=el("div");
+      left.appendChild(el("div",{style:{fontWeight:"700",color:"#fff",fontSize:"14px"}},r.name));
+      left.appendChild(el("div",{style:{color:C.gray,fontSize:"12px"}},
+        `${r.label} · ${formatDate(r.timestamp)}`));
+      row.appendChild(left);
+      row.appendChild(el("div",{style:{
+        fontWeight:"900",fontSize:"16px",
+        color:r.type==="joker"?"#4caf50":r.amount>0?C.yellow:C.gray,
+      }},r.type==="joker"?"Vrij!":r.amount>0?`€${r.amount}`:"Straf"));
+      wrap.appendChild(row);
+    }
+  }
+  return wrap;
+}
+
+// ── WHEEL VIEW ────────────────────────────────────────────────
+function renderWheel(){
+  const wrap=el("div");
+
+  wrap.appendChild(el("div",{style:{textAlign:"center",marginBottom:"18px"}},
+    el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",fontSize:"clamp(38px,9vw,52px)",
+      letterSpacing:"4px",lineHeight:"0.95",
+      backgroundImage:`linear-gradient(180deg,#fff 0%,${C.yellow} 100%)`,
+      WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",
+      backgroundClip:"text"}},"RAD VAN\nSCHANDE"),
+    el("div",{style:{color:C.gray,fontSize:"12px",marginTop:"6px",letterSpacing:"1px"}},
+      "Te laat op 't Heke? Draai het rad!")
+  ));
+
+  // Canvas
+  const canvasWrap=el("div",{style:{position:"relative",display:"flex",
+    justifyContent:"center",marginBottom:"18px"}});
+  const pointer=el("div",{style:{position:"absolute",top:"-16px",left:"50%",
+    transform:"translateX(-50%)",zIndex:"10",
+    filter:"drop-shadow(0 3px 8px rgba(0,0,0,0.9))"}});
+  const arrow=el("div",{style:{width:"0",height:"0",
+    borderLeft:"15px solid transparent",borderRight:"15px solid transparent",
+    borderTop:`42px solid ${C.yellow}`}});
+  pointer.appendChild(arrow);
+  const canvas=el("canvas",{id:"wheelCanvas",width:"340",height:"340",style:{
+    borderRadius:"50%",display:"block",
+    maxWidth:"min(340px,88vw)",
+    boxShadow:`0 0 0 5px ${C.yellow}44,0 0 40px rgba(13,45,107,0.8),0 20px 60px rgba(0,0,0,0.7)`,
+  }});
+  canvasWrap.appendChild(pointer); canvasWrap.appendChild(canvas);
+  wrap.appendChild(canvasWrap);
+
+  // Spin btn
+  const spinning=state.spinning, notReady=state.phase!=="wheel";
+  const spinBtn=el("button",{
+    onClick:spinWheel,
+    disabled:spinning||notReady,
+    style:{
+      display:"block",margin:"0 auto 20px",
+      background:spinning||notReady?`${C.blue}88`:`linear-gradient(135deg,${C.yellow},${C.yellowDark})`,
+      color:spinning||notReady?"#8a9ab8":C.dark,
+      border:"none",borderRadius:"50px",padding:"15px 48px",fontSize:"19px",
+      fontFamily:"'Bebas Neue',sans-serif",letterSpacing:"3px",
+      cursor:spinning||notReady?"not-allowed":"pointer",
+      boxShadow:spinning||notReady?"none":`0 6px 28px rgba(255,210,0,0.45)`,
+      animation:!spinning&&!notReady?"pulse 2s infinite":"none",
+      transition:"all 0.2s",opacity:notReady?0.4:1,
+    }
+  },spinning?"⏳ DRAAIEN...":"🎡 DRAAI!");
+  wrap.appendChild(spinBtn);
+
+  // Legend
+  const legend=el("div",{style:{background:"rgba(255,255,255,0.03)",borderRadius:"16px",
+    padding:"14px 18px",border:`1px solid rgba(255,210,0,0.1)`}});
+  legend.appendChild(el("div",{style:{fontSize:"10px",letterSpacing:"3px",color:C.gray,
+    textTransform:"uppercase",marginBottom:"10px"}},"Segmenten op het rad"));
+  const grid=el("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px"}});
+  for(const it of [
+    {emoji:"💸",label:"€2 betalen",color:"#c0392b"},
+    {emoji:"💰",label:"€5 betalen",color:"#922b21"},
+    {emoji:"🍺",label:"Traktatie team",color:"#1a5276"},
+    {emoji:"☕",label:"Koffiekoeken",color:"#1a7a5e"},
+    {emoji:"🐢",label:"Handen & voeten",color:"#6c3483"},
+    {emoji:"🃏",label:"Bonusronde ×3",color:C.blueMid},
+    {emoji:"⭐",label:"JOKER — vrij!",color:"#145a32"},
+  ]){
+    const row=el("div",{style:{display:"flex",alignItems:"center",gap:"7px"}});
+    row.appendChild(el("div",{style:{width:"9px",height:"9px",borderRadius:"2px",
+      background:it.color,flexShrink:"0"}}));
+    row.appendChild(el("span",{style:{color:"#8a9ab8",fontSize:"12px"}},`${it.emoji} ${it.label}`));
+    grid.appendChild(row);
+  }
+  legend.appendChild(grid);
+  wrap.appendChild(legend);
+  return wrap;
+}
+
+// ── LEADERBOARD VIEW ──────────────────────────────────────────
+function renderLeaderboard(){
+  const totals=calcTotals(state.records);
+  const grandTotal=totals.reduce((s,p)=>s+p.total,0);
+  const wrap=el("div");
+
+  // Header
+  const hdr=el("div",{style:{marginBottom:"16px",textAlign:"center"}});
+  hdr.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+    fontSize:"32px",color:C.yellow,letterSpacing:"3px"}},"🏆 BOETE KLASSEMENT"));
+  hdr.appendChild(el("div",{style:{color:C.gray,fontSize:"12px"}},"Eendracht Termien – 't Heke"));
+  wrap.appendChild(hdr);
+
+  // Grand total
+  const totalBox=el("div",{style:{
+    background:`linear-gradient(135deg,${C.blue},${C.blueMid})`,
+    borderRadius:"16px",padding:"16px 20px",marginBottom:"16px",
+    border:`1px solid ${C.yellow}44`,
+    display:"flex",justifyContent:"space-between",alignItems:"center",
+  }});
+  totalBox.appendChild(el("div",{style:{color:C.gray,fontSize:"14px"}},"💰 Totale clubkas"));
+  totalBox.appendChild(el("div",{style:{fontWeight:"900",fontSize:"28px",color:C.yellow}},`€${grandTotal}`));
+  wrap.appendChild(totalBox);
+
+  if(state.loading){
+    const loading=el("div",{style:{textAlign:"center",padding:"40px",color:C.gray}});
+    const spinner=el("div",{style:{width:"32px",height:"32px",borderRadius:"50%",
+      border:`3px solid ${C.yellow}33`,borderTopColor:C.yellow,
+      animation:"spin 0.8s linear infinite",margin:"0 auto 10px"}});
+    loading.appendChild(spinner);
+    loading.appendChild(el("div",{},"Laden..."));
+    wrap.appendChild(loading);
+    return wrap;
+  }
+
+  if(totals.length===0){
+    wrap.appendChild(el("div",{style:{textAlign:"center",color:C.gray,
+      padding:"40px",background:"rgba(255,255,255,0.03)",borderRadius:"16px"}},
+      "Nog geen boetes 😇"));
+    return wrap;
+  }
+
+  for(let i=0;i<totals.length;i++){
+    const p=totals[i];
+    const row=el("div",{style:{
+      display:"flex",alignItems:"center",gap:"12px",
+      padding:"14px",borderRadius:"14px",marginBottom:"8px",
+      background:i===0?"rgba(255,210,0,0.1)":"rgba(255,255,255,0.04)",
+      border:`1px solid ${i===0?"rgba(255,210,0,0.3)":"rgba(255,255,255,0.06)"}`,
+      animation:`slideUp 0.3s ease ${i*0.06}s both`,
+    }});
+    row.appendChild(el("div",{style:{fontSize:"24px",width:"32px",textAlign:"center"}},
+      medal(i)||(i+1).toString()));
+    const info=el("div",{style:{flex:"1"}});
+    info.appendChild(el("div",{style:{fontWeight:"900",color:"#fff",fontSize:"17px"}},p.name));
+    info.appendChild(el("div",{style:{color:C.gray,fontSize:"12px"}},
+      `${p.count}× te laat${p.jokers>0?` · ${p.jokers}× Joker 🍀`:""}`));
+    row.appendChild(info);
+    row.appendChild(el("div",{style:{fontWeight:"900",fontSize:"24px",
+      color:i===0?C.yellow:"#fff"}},`€${p.total}`));
+    wrap.appendChild(row);
+  }
+
+  // Recent history
+  if(state.records.length>0){
+    wrap.appendChild(el("div",{style:{fontSize:"11px",letterSpacing:"3px",
+      color:C.gray,textTransform:"uppercase",margin:"20px 0 10px"}},"⏱ Recente boetes"));
+    for(const r of state.records.slice(0,10)){
+      const row=el("div",{style:{
+        display:"flex",justifyContent:"space-between",alignItems:"center",
+        padding:"10px 14px",borderRadius:"12px",marginBottom:"6px",
+        background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.05)",
+      }});
+      const left=el("div");
+      left.appendChild(el("div",{style:{fontWeight:"700",color:"#fff",fontSize:"14px"}},r.name));
+      left.appendChild(el("div",{style:{color:C.gray,fontSize:"11px"}},
+        `${r.label} · ${formatDate(r.timestamp)}`));
+      row.appendChild(left);
+      const amtEl=el("div",{style:{display:"flex",alignItems:"center",gap:"8px"}});
+      amtEl.appendChild(el("div",{style:{
+        fontWeight:"900",fontSize:"16px",
+        color:r.type==="joker"?"#4caf50":r.amount>0?C.yellow:C.gray,
+      }},r.type==="joker"?"Vrij!":r.amount>0?`€${r.amount}`:"Straf"));
+      // Admin: delete button
+      if(state.isAdmin){
+        const delBtn=el("button",{
+          onClick:()=>{ if(confirm(`Boete van ${r.name} verwijderen?`)) deleteRecord(r.id); },
+          style:{background:"rgba(231,76,60,0.15)",border:"1px solid rgba(231,76,60,0.3)",
+            color:"#e74c3c",borderRadius:"8px",padding:"4px 8px",fontSize:"12px",cursor:"pointer"}
+        },"✕");
+        amtEl.appendChild(delBtn);
+      }
+      row.appendChild(amtEl);
+      wrap.appendChild(row);
+    }
+  }
+  return wrap;
+}
+
+// ── POT VIEW ──────────────────────────────────────────────────
+function renderPot(){
+  const totals=calcTotals(state.records);
+  const grandTotal=totals.reduce((s,p)=>s+p.total,0);
+  const wrap=el("div",{style:{textAlign:"center"}});
+
+  wrap.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+    fontSize:"28px",color:C.yellow,letterSpacing:"3px",marginBottom:"20px"}},"💰 BOETEPOT"));
+
+  const potHero=el("div",{style:{
+    background:`linear-gradient(135deg,${C.blue},${C.blueMid})`,
+    borderRadius:"24px",padding:"40px 20px",marginBottom:"20px",
+    border:`3px solid ${C.yellow}`,
+    boxShadow:`0 0 60px rgba(255,210,0,0.2)`,
+    animation:"fadeIn 0.5s ease",
+  }});
+  potHero.appendChild(el("div",{style:{fontSize:"11px",letterSpacing:"3px",
+    color:"rgba(255,210,0,0.7)",textTransform:"uppercase",marginBottom:"8px"}},
+    "Totaal in de pot"));
+  potHero.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+    fontSize:"88px",color:C.yellow,lineHeight:"1",letterSpacing:"2px"}},
+    `€${grandTotal}`));
+  potHero.appendChild(el("div",{style:{color:"rgba(255,255,255,0.4)",
+    fontSize:"13px",marginTop:"10px"}},
+    grandTotal===0?"Niemand was te laat 😇":"Gespaard voor de ploeg! ⚽"));
+  wrap.appendChild(potHero);
+
+  // Per person breakdown
+  if(totals.length>0){
+    wrap.appendChild(el("div",{style:{fontSize:"11px",letterSpacing:"3px",
+      color:C.gray,textTransform:"uppercase",marginBottom:"12px",textAlign:"left"}},
+      "Bijdrage per speler"));
+    for(const p of totals){
+      const pct=grandTotal>0?Math.round((p.total/grandTotal)*100):0;
+      const row=el("div",{style:{marginBottom:"10px",textAlign:"left"}});
+      const info=el("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:"4px"}});
+      info.appendChild(el("span",{style:{color:"#fff",fontWeight:"700"}},p.name));
+      info.appendChild(el("span",{style:{color:C.yellow,fontWeight:"900"}},`€${p.total} (${pct}%)`));
+      row.appendChild(info);
+      const bar=el("div",{style:{height:"8px",borderRadius:"4px",
+        background:"rgba(255,255,255,0.08)",overflow:"hidden"}});
+      const fill=el("div",{style:{height:"100%",borderRadius:"4px",width:`${pct}%`,
+        background:`linear-gradient(90deg,${C.blue},${C.yellow})`,
+        transition:"width 0.5s ease"}});
+      bar.appendChild(fill); row.appendChild(bar);
+      wrap.appendChild(row);
+    }
+  }
+  return wrap;
+}
+
+// ── MODALS ────────────────────────────────────────────────────
+function renderPwModal(){
+  const overlay=el("div",{
+    onClick:()=>setState({showPwModal:false,pwInput:""}),
+    style:{position:"fixed",inset:"0",background:"rgba(0,0,0,0.88)",
+      display:"flex",alignItems:"center",justifyContent:"center",
+      zIndex:"500",padding:"20px"}});
+  const box=el("div",{
+    onClick:e=>e.stopPropagation(),
+    style:{background:`linear-gradient(145deg,${C.dark},${C.blue})`,
+      borderRadius:"24px",padding:"36px 28px",textAlign:"center",
+      border:`2px solid ${C.yellow}`,maxWidth:"320px",width:"100%",
+      animation:"pop 0.35s ease"}});
+  box.appendChild(el("div",{style:{fontSize:"40px",marginBottom:"8px"}},"🔐"));
+  box.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+    fontSize:"24px",color:C.yellow,letterSpacing:"2px",marginBottom:"4px"}},"ADMIN TOEGANG"));
+  box.appendChild(el("div",{style:{color:C.gray,fontSize:"13px",marginBottom:"20px"}},"Enkel voor de trainer / captain"));
+  const input=el("input",{
+    type:"password",placeholder:"Wachtwoord...",
+    value:state.pwInput,
+    autoFocus:true,
+    onInput:e=>{ state.pwInput=e.target.value; },
+    onKeyDown:e=>{ if(e.key==="Enter") checkPw(); },
+    style:{width:"100%",background:"rgba(255,255,255,0.08)",
+      border:`2px solid ${C.yellow}44`,borderRadius:"12px",
+      padding:"13px 16px",fontSize:"17px",color:"#fff",
+      textAlign:"center",marginBottom:"12px",fontFamily:"'Nunito',sans-serif"}
+  });
+  box.appendChild(input);
+  const btn=el("button",{
+    onClick:checkPw,
+    style:{width:"100%",background:`linear-gradient(135deg,${C.yellow},${C.yellowDark})`,
+      color:C.dark,border:"none",borderRadius:"12px",padding:"14px",
+      fontFamily:"'Bebas Neue',sans-serif",fontSize:"18px",letterSpacing:"2px",cursor:"pointer"}
+  },"INLOGGEN");
+  box.appendChild(btn);
+  overlay.appendChild(box);
+  return overlay;
+}
+
+function checkPw(){
+  if(state.pwInput===ADMIN_PASSWORD){
+    setState({isAdmin:true,showPwModal:false,pwInput:"",view:"home",phase:"name"});
+  } else {
+    alert("Verkeerd wachtwoord! 🔒");
+    setState({pwInput:""});
+  }
+}
+
+function renderNameModal(){
+  const overlay=el("div",{style:{position:"fixed",inset:"0",background:"rgba(0,0,0,0.88)",
+    display:"flex",alignItems:"center",justifyContent:"center",zIndex:"200",padding:"20px"}});
+  const box=el("div",{style:{background:`linear-gradient(145deg,${C.dark},${C.blue})`,
+    borderRadius:"24px",padding:"40px 28px",textAlign:"center",
+    border:`2px solid ${C.yellow}`,boxShadow:`0 0 60px rgba(255,210,0,0.15)`,
+    maxWidth:"360px",width:"100%",animation:"pop 0.4s ease"}});
+  box.appendChild(el("div",{style:{fontSize:"48px",marginBottom:"8px"}},"⚽"));
+  box.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+    fontSize:"26px",color:C.yellow,letterSpacing:"2px",marginBottom:"4px"}},"WIE IS TE LAAT?"));
+  box.appendChild(el("div",{style:{color:C.gray,fontSize:"13px",marginBottom:"22px"}},"Voer de naam in van de speler"));
+  const input=el("input",{
+    placeholder:"Naam van de speler...",value:state.nameInput,
+    autoFocus:true,
+    onInput:e=>{ state.nameInput=e.target.value; },
+    onKeyDown:e=>{ if(e.key==="Enter"&&state.nameInput.trim()) setState({playerName:state.nameInput.trim(),phase:"wheel"}); },
+    style:{width:"100%",background:"rgba(255,255,255,0.08)",
+      border:`2px solid ${C.yellow}44`,borderRadius:"12px",
+      padding:"14px 16px",fontSize:"18px",fontWeight:"700",
+      color:"#fff",textAlign:"center",marginBottom:"12px",fontFamily:"'Nunito',sans-serif"}
+  });
+  box.appendChild(input);
+  const btn=el("button",{
+    onClick:()=>{ if(state.nameInput.trim()) setState({playerName:state.nameInput.trim(),phase:"wheel"}); },
+    style:{width:"100%",background:`linear-gradient(135deg,${C.yellow},${C.yellowDark})`,
+      color:C.dark,border:"none",borderRadius:"12px",padding:"15px",
+      fontFamily:"'Bebas Neue',sans-serif",fontSize:"20px",letterSpacing:"2px",cursor:"pointer"}
+  },"NAAR HET RAD →");
+  box.appendChild(btn);
+  overlay.appendChild(box);
+  return overlay;
+}
+
+function renderResultModal(){
+  const w=state.winner;
+  const overlay=el("div",{style:{position:"fixed",inset:"0",background:"rgba(0,0,0,0.9)",
+    display:"flex",alignItems:"center",justifyContent:"center",zIndex:"200",padding:"20px"}});
+  const box=el("div",{style:{background:`linear-gradient(145deg,${C.dark},${C.blue})`,
+    borderRadius:"24px",padding:"44px 32px",textAlign:"center",
+    border:`2px solid ${w.type==="joker"?"#4caf50":C.yellow}`,
+    boxShadow:`0 0 60px ${w.type==="joker"?"rgba(76,175,80,0.3)":"rgba(255,210,0,0.2)"}`,
+    maxWidth:"360px",width:"100%",animation:"pop 0.4s cubic-bezier(0.175,0.885,0.32,1.275)"}});
+  box.appendChild(el("div",{style:{fontSize:"12px",color:C.gray,letterSpacing:"3px",
+    textTransform:"uppercase",marginBottom:"4px"}},state.playerName));
+  box.appendChild(el("div",{style:{fontSize:"64px",marginBottom:"12px"}},w.emoji));
+  if(w.type==="joker"){
+    box.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+      fontSize:"32px",color:"#4caf50",letterSpacing:"2px",marginBottom:"8px"}},"JOKER! ⭐"));
+    box.appendChild(el("div",{style:{color:"#aaa",fontSize:"16px"}},"Volledig vrijgesteld — proficiat! 🎉"));
+  } else {
+    box.appendChild(el("div",{style:{fontSize:"11px",color:C.gray,
+      letterSpacing:"3px",textTransform:"uppercase",marginBottom:"8px"}},"Jouw straf"));
+    box.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+      fontSize:"32px",color:C.yellow,letterSpacing:"1px",marginBottom:"6px"}},w.label));
+    box.appendChild(el("div",{style:{color:C.gray,fontSize:"13px"}},"Volgende keer op tijd op 't Heke! 😅"));
+  }
+  const btn=el("button",{onClick:finishPenalty,style:{
+    marginTop:"26px",background:`linear-gradient(135deg,${C.yellow},${C.yellowDark})`,
+    color:C.dark,border:"none",borderRadius:"50px",padding:"13px 32px",
+    fontFamily:"'Bebas Neue',sans-serif",fontSize:"18px",letterSpacing:"2px",cursor:"pointer"}},
+    "OK, BEGREPEN!");
+  box.appendChild(btn);
+  overlay.appendChild(box);
+  return overlay;
+}
+
+function renderBonusModal(){
+  const overlay=el("div",{style:{position:"fixed",inset:"0",
+    background:"rgba(0,0,0,0.94)",display:"flex",alignItems:"center",
+    justifyContent:"center",zIndex:"200",padding:"16px"}});
+  const box=el("div",{style:{background:`linear-gradient(145deg,${C.darker},${C.dark})`,
+    borderRadius:"24px",padding:"26px 20px",textAlign:"center",
+    border:`2px solid ${C.yellow}`,
+    boxShadow:`0 0 80px rgba(255,210,0,0.2)`,
+    maxWidth:"420px",width:"100%",animation:"pop 0.4s ease"}});
+
+  box.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+    fontSize:"22px",color:C.yellow,letterSpacing:"3px",marginBottom:"2px"}},"🃏 BONUSRONDE"));
+  box.appendChild(el("div",{style:{color:C.gray,fontSize:"11px",marginBottom:"4px"}},
+    `Speler: `).appendChild && (() => {
+      const d=el("div",{style:{color:C.gray,fontSize:"11px",marginBottom:"4px"}});
+      d.innerHTML=`Speler: <strong style="color:#fff">${state.playerName}</strong>`;
+      return d;
+    })());
+  const subLine=el("div",{style:{color:C.gray,fontSize:"11px",marginBottom:"4px"}});
+  subLine.innerHTML=`Speler: <strong style="color:#fff">${state.playerName}</strong>`;
+  box.appendChild(subLine);
+  box.appendChild(el("div",{style:{color:C.gray,fontSize:"11px",marginBottom:"14px"}},
+    "Hoger of Lager — elke juiste gok = €1 minder"));
+
+  // Amount
+  const amtBox=el("div",{style:{background:"rgba(255,210,0,0.07)",borderRadius:"16px",
+    padding:"14px",marginBottom:"14px",border:`1px solid rgba(255,210,0,0.2)`}});
+  amtBox.appendChild(el("div",{style:{color:C.gray,fontSize:"11px",
+    letterSpacing:"2px",textTransform:"uppercase",marginBottom:"2px"}},"Te betalen bij fout"));
+  amtBox.appendChild(el("div",{style:{fontFamily:"'Bebas Neue',sans-serif",
+    fontSize:"58px",lineHeight:"1",letterSpacing:"2px",
+    color:state.amount<=5?"#4caf50":state.amount<=10?C.yellow:"#e74c3c"}},
+    `€${state.amount}`));
+  if(state.bonusOver&&state.bonusWon)
+    amtBox.appendChild(el("div",{style:{color:"#4caf50",fontWeight:"900",fontSize:"16px",marginTop:"4px"}},"VRIJGESPEELD! 🎉"));
+  if(state.bonusOver&&!state.bonusWon)
+    amtBox.appendChild(el("div",{style:{color:"#e74c3c",fontWeight:"700",fontSize:"14px",marginTop:"4px"}},"Betaal dit bedrag!"));
+  box.appendChild(amtBox);
+
+  // Cards
+  const cardsRow=el("div",{style:{display:"flex",alignItems:"center",
+    justifyContent:"center",gap:"14px",marginBottom:"14px",minHeight:"150px"}});
+  const c1=el("div",{style:{display:"flex",flexDirection:"column",alignItems:"center",gap:"6px"}});
+  c1.appendChild(el("div",{style:{fontSize:"10px",color:C.gray,letterSpacing:"2px",textTransform:"uppercase"}},"Huidige kaart"));
+  c1.appendChild(renderCard(state.currentCard,false));
+  cardsRow.appendChild(c1);
+  cardsRow.appendChild(el("div",{style:{fontSize:"24px",color:C.yellow,opacity:"0.8"}},"→"));
+  const c2=el("div",{style:{display:"flex",flexDirection:"column",alignItems:"center",gap:"6px"}});
+  c2.appendChild(el("div",{style:{fontSize:"10px",color:C.gray,letterSpacing:"2px",textTransform:"uppercase"}},
+    state.showNext?"Volgende kaart":"Jouw keuze?"));
+  if(state.showNext){
+    const cardWrap=el("div",{style:{animation:state.guessResult==="wrong"?"shake 0.5s ease":"flipIn 0.35s ease"}});
+    cardWrap.appendChild(renderCard(state.nextCard,false));
+    c2.appendChild(cardWrap);
+  } else {
+    c2.appendChild(renderCard(null,true));
+  }
+  cardsRow.appendChild(c2);
+  box.appendChild(cardsRow);
+
+  // Feedback
+  if(state.showNext&&state.guessResult){
+    const fb=el("div",{style:{padding:"10px 14px",borderRadius:"12px",marginBottom:"12px",
+      background:state.guessResult==="correct"?"rgba(76,175,80,0.12)":"rgba(231,76,60,0.12)",
+      border:`1px solid ${state.guessResult==="correct"?"#4caf50":"#e74c3c"}`,
+      color:state.guessResult==="correct"?"#4caf50":"#e74c3c",
+      fontWeight:"700",fontSize:"14px"}},
+      state.guessResult==="correct"
+        ?`✅ Juist! ${state.lastGuess==="hoger"?"Hoger":"Lager"} klopte — €1 eraf!`
+        :`❌ Fout! Giste ${state.lastGuess}, maar het was ${state.nextCard?.rank}${state.nextCard?.suit}. Betaal €${state.amount}!`);
+    box.appendChild(fb);
+  }
+
+  // Buttons
+  if(!state.bonusOver&&!state.showNext){
+    const btns=el("div",{style:{display:"flex",gap:"10px"}});
+    btns.appendChild(el("button",{onClick:()=>guess("hoger"),style:{
+      flex:"1",background:"linear-gradient(135deg,#1565c0,#1976d2)",color:"#fff",
+      border:"none",borderRadius:"14px",padding:"17px 8px",
+      fontFamily:"'Bebas Neue',sans-serif",fontSize:"20px",letterSpacing:"1px",
+      cursor:"pointer",boxShadow:"0 4px 16px rgba(21,101,192,0.4)"}},"⬆️ HOGER"));
+    btns.appendChild(el("button",{onClick:()=>guess("lager"),style:{
+      flex:"1",background:"linear-gradient(135deg,#922b21,#c0392b)",color:"#fff",
+      border:"none",borderRadius:"14px",padding:"17px 8px",
+      fontFamily:"'Bebas Neue',sans-serif",fontSize:"20px",letterSpacing:"1px",
+      cursor:"pointer",boxShadow:"0 4px 16px rgba(192,57,43,0.4)"}},"⬇️ LAGER"));
+    box.appendChild(btns);
+  }
+  if(state.showNext&&!state.bonusOver&&state.guessResult==="correct"){
+    box.appendChild(el("button",{onClick:nextRound,style:{
+      width:"100%",background:`linear-gradient(135deg,${C.blue},${C.blueMid})`,
+      color:"#fff",border:`1px solid ${C.yellow}44`,borderRadius:"14px",padding:"15px",
+      fontFamily:"'Bebas Neue',sans-serif",fontSize:"19px",letterSpacing:"1px",cursor:"pointer"}},
+      "VOLGENDE KAART →"));
+  }
+  if(state.bonusOver){
+    box.appendChild(el("button",{onClick:()=>finishBonus(state.bonusWon),style:{
+      width:"100%",
+      background:state.bonusWon?`linear-gradient(135deg,#2d6a4f,#27ae60)`:`linear-gradient(135deg,${C.yellow},${C.yellowDark})`,
+      color:state.bonusWon?"#fff":C.dark,border:"none",borderRadius:"14px",padding:"15px",
+      fontFamily:"'Bebas Neue',sans-serif",fontSize:"19px",letterSpacing:"1px",cursor:"pointer"}},
+      state.bonusWon?"🎉 TERUG NAAR HET RAD!":"OK, IK BETAAL! →"));
+  }
+  overlay.appendChild(box);
+  return overlay;
+}
+
+// ── BOOT ──────────────────────────────────────────────────────
+render();
+</script>
+<script>
+if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+</script>
+</body>
+</html>
