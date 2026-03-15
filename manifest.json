@@ -1,8 +1,9 @@
 {
   "name": "Eendracht Termien – Boetes",
   "short_name": "Termien Boetes",
-  "description": "Rad van Schande & boetepot voor Eendracht Termien",
-  "start_url": "/radvantermiensch/",
+  "description": "Rad van Termiensch & boetepot voor Eendracht Termien",
+  "start_url": "https://frpiras97-byte.github.io/Radvantermiensch/",
+  "scope": "https://frpiras97-byte.github.io/Radvantermiensch/",
   "display": "standalone",
   "background_color": "#060f1e",
   "theme_color": "#0d2d6b",

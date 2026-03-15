@@ -1,5 +1,13 @@
-const CACHE = "termien-v1";
-const ASSETS = ["/radvantermiensch/", "/radvantermiensch/index.html", "/radvantermiensch/manifest.json", "/radvantermiensch/logo.png", "/radvantermiensch/icon-192.png", "/radvantermiensch/icon-512.png"];
+const CACHE = "termien-v2";
+const BASE = "https://frpiras97-byte.github.io/Radvantermiensch";
+const ASSETS = [
+  BASE + "/",
+  BASE + "/index.html",
+  BASE + "/manifest.json",
+  BASE + "/logo.png",
+  BASE + "/icon-192.png",
+  BASE + "/icon-512.png"
+];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
